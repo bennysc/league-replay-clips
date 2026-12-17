@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+!.env.example
+jobs/
+outputs/
+.reel-cache/
+*-project/
+lockfile
+*.rofl
+*.mp4
+*.webm
+*.wav
+*.flac
+*.mp3
+*.aac

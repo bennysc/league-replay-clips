@@ -1,0 +1,652 @@
+This is the underlying camera interface reference. Its original prototype delivery defaults (60fps) are superseded by SKILL.md and the package exporter (120fps at 1x game speed).
+
+REPLAY CAMERA LIBRARY — REVIEWABLE PROTOTYPE v1
+
+The interface is Shot -> semantic Frame -> Move -> held Frame -> CUT -> Shot.
+The compiler is offline and uses actual cached world positions. The renderer is
+an optional, separate mutating adapter. No replay was loaded, sought, moved or
+recorded by the design agent. The parent has now exercised the adapter on native
+1440p previews and supplied rendered evidence for this iteration.
+
+START HERE
+
+  replay_camera/compiler.py     Resolve semantic framing and validate a story.
+  replay_camera/geometry.py     Calibrated projection and conservative body probes.
+  replay_camera/renderer.py     Optional native recording + reference FFmpeg export.
+  story.schema.json             JSON Schema 2020-12 for authoring tools.
+  examples/cached-oblique.story.json / .compiled.json
+                               Three REAL cached oblique takes, 90/140/190 yaw,
+                               28-degree down angle, same action-line side,
+                               material cuts, one brief curved reframe then hold.
+  examples/eye-level.story.json / .compiled.json
+                               REAL cached over-shoulder geometry; approximately
+                               champion-height observer, near-horizontal view.
+  examples/review.html          OFFLINE schematic coverage, NOT rendered footage.
+  examples/twitch-intent.story.json
+                               Concrete user-intent template awaiting complete
+                               appropriately timed world samples; not certified.
+  tests/test_constraints.py     Offline real-cache tests and synthetic counterexamples.
+  evidence/                    API snapshots, ROFL header/trailer inspection,
+                               installed schema capabilities and design findings.
+
+RUN (Python 3.10+, no third-party dependency for compilation/tests)
+
+From this directory:
+
+  python -m replay_camera examples/cached-oblique.story.json --samples tests/fixtures --roster tests/fixtures/roster.json --output examples/recompiled.json
+  python -m unittest discover -s tests -v
+
+Python use:
+
+  from replay_camera import WorldCache, Compiler
+  from replay_camera.preview import write_review
+  import json
+  world = WorldCache.load(sample_dir, match_id, roster_json)
+  plan = Compiler(world).compile(json.load(open(story_path)))
+  write_review(plan, 'review.html')
+
+Use story.schema.json in your editor/JSON Schema validator before compiling.
+The compiler checks semantic constraints and does not implement the entire JSON
+Schema language. It raises CompileError on infeasible shots; it does not silently
+change your camera angle, center the hero, drop a requested subject or hide a cut.
+
+SEMANTIC FRAMES
+
+Every frame has an absolute game timestamp at, and hold_until. Its camera pose is
+resolved once and remains exactly fixed for that hold. Positions are world units;
+yaw/pitch/FOV are degrees. +Y is up, yaw 0 looks north/+Z, yaw 90 looks east/+X,
+yaw -90 west, and positive pitch looks down. fieldOfView is VERTICAL. Screen
+coordinates are normalized, top left (0,0), bottom right (1,1). Roll must be zero.
+Shot subjects are required throughout. A frame's optional include adds participants
+required for that particular hold. By default a move covers the union of its two
+endpoint sets, so changing focus does not silently crop a participant during transit.
+By default, scope=all_local uses a separate temporal local union for each hold; moves cover
+both adjacent unions and any entrants during the move. Endpoint solves include
+that expanded move set at the boundary, while shot metadata retains the total union.
+An explicit local_presence='per_time' policy instead evaluates current membership
+at every sample, as detailed below; local_presence='per_hold' is the compatible default.
+
+Explicit cinematic reveals can opt into move coverage='hero'. This allows a close
+view to widen continuously and reveal incoming actors that were offscreen before.
+Both endpoint holds still fit their own frame subjects. During transit only the
+hero body and action-line geometry are required; other actors may enter the image
+as the camera moves. New actors should be declared in destination frame include,
+not shot subjects, because shot subjects remain required in every held frame.
+An existing explicit endpoint pose is preserved when its own coverage passes.
+The default coverage='union' is unchanged. Hero reveal is rejected for gameplay,
+all_local scope and overhead. Compiled move_coverage_reports record the policy,
+interior participants and both endpoint sets, plus a visible warning for reveals.
+This is a sampled geometry contract, not terrain/FX occlusion or reveal-quality
+certification; inspect the continuous native move and keep authored event holds.
+
+Hero framing defaults to hero_screen=[.5,.58] and accepts any authored screen
+anchor, including center. Thirds are no longer a default requirement. The solver
+positions the hero's approximate body center at that anchor at the hold start,
+then holds the camera still as actors move. It reports actual hero_screen,
+requested_hero_screen and at_requested_horizontal_position through the hold.
+on_third is descriptive only. Set frame enforce_thirds=true to opt into the old
+thirds constraint; a centered requested anchor then explicitly fails that opt-in.
+The solver searches a bounded distance range and fits conservative bodies for
+every required living subject. It prefers the hero closer than every other
+required living subject, comparing the same body-center depth anchor for all of
+them; foreground='required' makes that a hard constraint. Preference
+failures are reported, not concealed. hero_height_range separates visible subject
+scale from lens/distance. A preset's low eye height is NOT inferred from low pitch.
+
+composition='exchange', co_star=<participant ID> uses hero_screen.x and its
+horizontal mirror for the partner, within tolerance, with camera-depth ratio1.25.
+Choose relational anchors for this mode; no thirds positions are imposed. This
+allows equal two-sided exchanges. composition='ensemble' fits a group around its
+center; composition='insert' remains a close-detail authoring label. Centered
+heroes do not require insert mode. This prototype does not recognize ability beats.
+
+view='eye_level_observer' and view='over_shoulder' keep camera altitude at the
+hero's ground Y + eye_height, default 170 world units. The solver derives a near-
+horizontal pitch to place the hero at the requested anchor (including center), rejects absolute pitch
+above 12 degrees by default, and enforces visible hero height. Default shoulder
+body-height range is .28..65 of the frame; default observer range is .18..65.
+Default shoulder distance search is 350..1200; observer 600..1800. You can set
+distance bounds, FOV and hero_height_range independently. If opponents do not fit,
+the low frame fails: insert a brief crane/arc to a separately solved ensemble hold.
+This is a real low free camera approximation, not an eye-bone attachment.
+The shipped shoulder example uses eye_height=300 against a conservative380-unit
+body bound (about79%), hero height32–55%, yaw94.005 and pitch+1.405 degrees. It also
+checks projected hero/target silhouette separation: other required subjects must
+have at least7% frame height and at most15% of their rectangle overlapped by the
+hero. These are conservative screen proxies, not a terrain/mesh visibility test.
+The shoulder camera must be behind the authored/inferred action direction by at
+least half the hero body-height estimate. Calibrate model height and eye height
+from real previews before final capture; conservative bounds are not eye bones.
+
+heading={source:'explicit',degrees:-80} sets a world heading 80 degrees west of
+north. source='motion' infers travel direction from samples over the next half
+second; source='action',target=<ID> looks along hero-to-target direction. Motion
+falls back to the declared action target if nearly stationary. These headings
+are camera/action approximations, not observed actor facing; provenance is saved.
+heading.offset is an explicitly authored yaw offset from that direction, useful
+for shoulder-side separation. The shipped example uses+25 degrees. It is not a
+measurement of champion rotation and never changes the underlying actor.
+The Replay API does not expose actor-facing control. True first-person requests
+are rejected; view='near_player' is available for a bounded close free-camera pose.
+
+Explicit pose={cameraPosition:{x,y,z},cameraRotation:{x,y,z},fieldOfView:n} is also
+accepted, but must pass the same coverage/action-line/hold constraints. This lets
+an artistic solver or reference-matched camera supply precise XYZ endpoints.
+
+COMPOSABLE MOVES
+
+Each adjacent frame pair has exactly one move from/to their IDs. The move starts
+at the prior hold_until and ends at the next at. No hidden drifting fills gaps.
+
+  translation: locked | straight | arc | orbit | dolly | track
+  rotation:    locked | interpolate | pan | tilt | look_at | screen_track
+  zoom:        locked | interpolate
+
+An arc is a quadratic spatial curve, with signed lateral bend or an explicit
+world control point. Temporal timing is independent of spatial curvature.
+The default is unchanged smoothstep. move.curve accepts smoothstep, smootherstep,
+linear, ease_in, ease_out, ease_in_out, or a bounded cubic_bezier object.
+move.curves optionally overrides translation/rotation/zoom. See motion-curves.md
+for the complete supported contract and a cached example.
+An orbit uses a fixed world pivot and shortest polar angle. A dolly must follow
+the original optical axis. Track bakes actor movement plus interpolated offsets
+only during the brief move, then detaches into a fixed world hold. Pan locks
+pitch/roll, tilt locks yaw/roll, look_at requires a participant ID and approximate
+target height. A locked channel must agree with both solved endpoint frames.
+
+Examples:
+
+  {"translation":{"kind":"arc","bend":100},
+   "rotation":{"kind":"interpolate"},"zoom":"interpolate"}
+
+  {"translation":{"kind":"straight"},
+   "rotation":{"kind":"locked"},"zoom":"locked"}
+
+  {"translation":{"kind":"arc","bend":60},
+   "rotation":{"kind":"screen_track","participant_id":7},"zoom":"locked"}
+
+screen_track couples rotation to current camera XYZ and the animated participant's
+approximate body anchor. It projects that anchor at the start/end under the exact
+authored endpoint poses, interpolates normalized screen positions using the
+resolved rotation timing curve,
+then solves roll-zero yaw/pitch so the current anchor projects at that screen point.
+This avoids the vertical framing drift of independently interpolated pitch during
+a high-to-eye-level crane. It supports changing vertical FOV during zoom moves.
+participant_id is required explicitly; body dimensions/time-bounded envelopes
+determine the anchor, not an assumed eye bone or screenPositionBottom attachment.
+The inverse solver chooses the valid pitch branch nearest the authored rotation
+path; exact endpoint Euler values are retained, including yaw wrap equivalents.
+Behind-camera/nonfinite endpoints and infeasible roll-zero screen constraints raise
+CompileError. Endpoint body coverage, all-pose coverage and action-line checks still
+run: tracking an anchor does not itself prove the entire body, other actors or FX
+are visible. Native transition review remains necessary.
+
+A pan-only or zoom-only shot uses translation kind locked with matching explicit
+position endpoints. A crane/pullback uses an arc control point with higher Y and
+an oblique destination frame. Defaults: move <=1.4 OUTPUT seconds, hold >=.5 OUTPUT
+seconds. A1.2–1.4second eased reframe can visibly settle into the next hold.
+Smoothstep gives zero endpoint velocity without literal overshoot. At.25 playback
+speed, a.35-game-second move lasts1.4output seconds; duration is checked after slowmo.
+The sample rate adapts to slow motion. Playback speed is constant per take in v1;
+split takes or extend the speed-track/time-integral contract for speed ramps.
+
+CUTS AND ACTION GEOGRAPHY
+
+Each shot is exported as its own native take. join='cut' changes angle instantly
+in the final edit; it is never an interpolated flight through space. Default
+minimum angle between outgoing/incoming optical directions is35degrees. Direct
+cuts also require shortest yaw delta<=90degrees AND optical-axis delta<=90degrees.
+Policy fields: min_cut_degrees=35, max_cut_degrees=90 (optical maximum), and
+max_cut_yaw_degrees=90. A steep downward pitch can hide a160degree yaw swing inside
+only~59degrees of optical change; the independent yaw guard rejects that cut.
+Compiled shots report cut_from_previous_yaw_degrees and
+cut_from_previous_optical_degrees; legacy cut_from_previous_degrees aliases optical.
+Cuts should serve meaningful framing/subject changes, not arbitrary angle novelty;
+the geometry thresholds are necessary safeguards, not a semantic editor. Large
+angle changes belong in a visible arc/pan within one shot, subject to action-line
+and coverage checks. Merely zooming/translating at the same angle cannot meet the
+minimum cut rule. Yaw interpolation unwraps +/-180 to avoid unintended long spins.
+Previously compiled files retain their old policies: recompile authored stories
+to apply new guards. assessment/direct-cut-policy-audit.json lists old violations;
+external/top-three plans are owned and reauthored by the parent.
+
+EVENT AFTERMATH, SHOT LENGTH AND EDITORIAL OVERLAP
+
+A shot can declare settle_events with kind, at, hold_until, provenance and an
+optional original-roster participant_id. These are authored game timestamps:
+
+  "settle_events": [{"kind":"death","participant_id":3,
+    "at":100.2,"hold_until":101.5,
+    "provenance":{"source":"reviewed_native_preview",
+                  "notes":"Illustrative times only; author from actual footage."}}]
+
+One stationary frame must cover the entire at..hold_until interval. Any move
+overlapping that interval, or a shot end/cut before hold_until, is rejected.
+Compiled settle_events retain the intention, held_frame_id and output_hold_seconds.
+The compiler certifies timing/stationarity, not completion of an animation. It
+does not invent a universal death duration or infer the exact death from a model.
+Provenance.source is required. A dead participant's animated corpse/FX envelope
+still needs native review; living-position coverage is not a corpse visibility proof.
+
+Use policy min_shot_output_seconds=3 for new full-play edits, so closeups linger
+into the impending action rather than becoming one-second inserts. Default0
+preserves old plans. Duration is (end-start)/speed; slowmo is counted in output
+seconds. Keep the complete play, then author a final kind='play_end' settle_event
+and stationary rest of1–2output seconds. That final duration is an editorial
+requirement to author from reviewed evidence, not an automatic event detector.
+
+Source windows may overlap slightly when the new angle focuses another part of
+the fight. The outgoing take must finish its event hold before the output cut;
+the incoming source can then replay overlapping game time. Compiled shots report
+source_overlap_with_previous with source start/end/duration. This does not bypass
+cut-angle, coverage, action-line or settle-event checks. The editor owns whether
+the overlap clarifies the action; the compiler does not assert semantic intent.
+
+action_line binds an ordered participant pair and a reference game time to a
+fixed XZ action line and chosen sign. Every non-overhead camera position, including
+move samples, must remain on that side. The line is fixed for the scene, not
+recomputed as actors move. A neutral overhead may establish geography; to explicitly
+re-establish another side, begin a new story/scene with its new action line after
+that neutral bridge. v1 does not silently permit side swaps after an overhead.
+
+OVERHEAD IS A DISTINCT, OCCASIONAL VIEW
+
+mode='overhead' requires yaw=0, pitch=90, roll=0, a fixed FOV, and one fixed absolute
+camera Y from policy.overhead_levels (one or two levels for the whole story).
+No orbit/track/continuous zoom is allowed. Brief lateral straight/curved reframes
+are allowed, then exact holds. High oblique 40–60-degree ensemble views belong to
+cinematic mode; they are not classified as top-down and do not need overhead rules.
+The delivered main example uses oblique views and no overhead at all.
+
+LOCAL FIGHT COVERAGE AND DATA CONTRACT
+
+Roster keys are original participant IDs. A row includes participant_id, riot_id,
+name, original_champion and team. Cached identities must agree with that roster.
+Observed model/champion tags are never keys: Sylas may render as Shyvana dragon.
+API selectionName resolves through the original roster's Riot game name and fails
+on ambiguous duplicate game names. The core uses absolute camera positions;
+continuous selectionOffset tracking is intentionally not used for held frames.
+
+Cache files are MATCHID-TIME.json with time, positions:{ID:{x,y,z}}, dead:{ID:bool},
+and ideally identities plus observed_models. time is game time, not video time.
+For new captures, store requested_time and actual_time: actual_time is the paused
+playback game timestamp observed AFTER hydration, immediately before collecting
+the positions. WorldCache makes actual_time the authoritative geometry time;
+requested_time/file-name time never overrides it. Legacy records without actual_time
+use time and are marked legacy_requested_time. Compiled plans report both counts.
+Sample at least one bracket before/after the intended shot; a first sample at
+actual_time=664.018 cannot support exact time664.000 without an earlier bracket.
+Do not relabel a hydrated664.018 sample as664.000 merely to make a plan compile.
+The sample provider owns paused-seek hydration and provenance. Stale samples must
+not enter the cache. Linear interpolation is allowed only within max_gap=.61s by
+default, never extrapolation. A .5s sample cadence is a starting point, not enough
+to certify teleports/dashes or terrain occlusion; resample those events densely.
+
+Death/respawn discontinuities use a different rule: when bracketing dead flags
+differ, hold the earlier position AND flag until the later actual sample, then
+snap both. Alive-to-dead therefore retains the last living fight position rather
+than inventing a living trajectory to base. Dead-to-alive retains the earlier
+dead position, then appears at the observed respawn position without interpolated
+teleport travel. Same-state intervals still use linear position interpolation.
+This deliberately approximates the transition at the later observation; it does
+not establish the exact event time. Denser samples or event evidence are needed
+for that. WorldCache.discrete_transitions stores the observed transition brackets;
+at() reports active discrete_transition_approximations. Compiled plans retain
+state_transition_approximation with relevant intervals and the policy.
+The real game2Urgot1247.0145→1247.5133 regression verifies this prevents a false
+living flight of almost7000world units and permits compact local fight coverage.
+
+scope='explicit' certifies ONLY the supplied living subject set. scope='all_local'
+requires all ten original-roster positions at each sampled interval. Default
+local_presence='per_hold' includes the
+union of living participants within local_radius of authored centers within each
+hold, and also retains explicitly required subjects. Thus absence is not mistaken
+for distance. Centers are hero + shot subjects + optional local_centers (event
+participants). Use both fronts of a separated fight as centers: a single hero
+radius can omit a separated front/back line. This is a declared geometric local
+scope, not automatic semantic fight detection; its definition is saved in the plan.
+A fast entrant can widen the immediately preceding hold because its stationary
+endpoint must already fit the transition group. Add an earlier short reframe if
+that wastes too much space. The original fixture has five participants; the new
+tests/fixtures/twitch-full10 fixture contains43 hydrated all-ten samples and the
+complete original roster. Its regression verifies that later entrant Ashe4 does
+not widen the earliest hold, yet is covered before/during the relevant move.
+
+For long stationary views with late entrants, opt into shot
+local_presence='per_time' (only valid with scope='all_local'). Every sampled time
+rescans the complete roster using local_ids(t,t), then adds the hero, shot subjects
+and that frame's explicit include. Moves retain both adjacent explicit include
+sets plus actors currently within the declared radius; their endpoints also scan
+current membership. A future entrant4100units away does not widen the early hold
+just because they join later. Once currently local, their complete body envelope
+must fit the same stationary pose or compilation fails. This does not create an
+automatic camera move or relax current-local coverage. Explicit subjects remain
+required even while distant. Default per_hold stories keep their original behavior.
+
+Compiled local_presence and local_scope_definition state the selected policy.
+For per_time, each coverage sample includes local_membership: roster count,
+required/explicit IDs, local_radius, excluded_living_distant with nearest living
+center distance and exclusion reason, and excluded_dead separately. Shot subjects
+metadata remains the overall temporal union. Dynamic move reports identify the
+explicit base set and say that current local participants are added each sample.
+An outside-radius actor is not declared dead or proven irrelevant to the fight;
+the author still owns the radius/centers and native review of long-range abilities.
+This remains sampled geometry, not continuous-time or semantic-fight certification.
+
+Checks cover dense times, original sample times, move keyframes and hold boundaries.
+Bodies use conservative original-champion probes, including larger bounds for
+Sylas/Shyvana transformations. This avoids unreliable screenPositionBottom values
+from attached weapons/effects. Projection does not establish unoccluded visibility.
+DOF is disabled so all subjects share the same sharp rendering setting; terrain,
+wall, spell and model overlap still need real frame review. Ability/projectile
+footprints are not discovered by this API: a future event/FX adapter can add world
+regions/paths to the coverage constraint set; do not claim them covered today.
+
+GAMEPLAY HUD AND NAMES
+
+mode='gameplay' uses FPS/free-camera scripting but retains score, champion panels,
+minimap, announcements and kill callouts. Replay controls, timeline and bottom
+scoreboard table are disabled. Conservative screen exclusion masks prevent bodies
+overlapping main HUD regions; exact UI scaling/layout still requires pixel review.
+Use scope='all_local' for normal gameplay six-player fight coverage. There is no
+auto-director dependency.
+The explicit render baseline also enables characters/champions/minions, particles,
+environment and off-screen particle simulation; disables fog of war and camera
+input drift; sets nearClip20/farClip24250; and controls nonchampion bars/floating
+text by view mode. It prevents inherited visibility/clipping settings corrupting
+a preview. Custom skybox/lighting remains outside this baseline.
+
+ASSESSMENT ITERATION
+
+assessment/ots-664.story.json makes the half-game-second low diagnostic last two
+output seconds at .25 speed. assessment/exchange-668.story.json frames original
+IDs7/2/3/10 with equal7/2 emphasis. assessment/gameplay-group.story.json is a full
+roster template awaiting new samples, with event seeds on both fight fronts.
+The *.compiled.json files are retained baseline plans; *.v2.compiled.json contain
+the explicit render-profile and comparable-nearest-foreground fixes. No baseline
+rendered outcome is inferred from recompilation. Runtime previews are collected
+and assessed by the parent; compiler tests now cover46 constraints/counterexamples.
+
+Current review candidates use complete hydrated world evidence:
+  assessment/repaired-low-crane-v3.story.json / .compiled.json
+    Low preparation662.5–663.2, .7output-second curved crane, held35degree oblique
+    through665.1. Explicit labels=none for this continuous take. Airborne850H/350R
+    is a render-informed conservative trial requiring new apex pixel review.
+  assessment/dragon-exchange-672.story.json / .compiled.json
+    Actual671.8–673.8 Shyvana/Sylas exchange, balanced ensemble at38degree pitch,
+    yaw0 then−60,46.41degree same-side cut. Native player labels. Interlocked
+    dragons are not falsely described as separated opposite-third protagonists.
+  assessment/twitch-gameplay.story.json / .compiled.json
+    Full1034–1054 gameplay, five held views and four .6second curved reframes,
+    native player bars and full HUD.365 sampled geometric coverage checks.
+
+Native review now passes the above three examples with documented limitations:
+low preparation is genuinely shoulder-height and clean, dragon cuts preserve
+context/names without edge clipping, and Twitch retains local entrants/full HUD.
+See assessment/native-review.txt for actual inspected frames and limits. The
+850H airborne guard fits the reviewed render, but the preimpact oblique hold is
+loose; natural dragon/FX overlap remains. Optional tighter revisions
+repaired-low-crane-tight and dragon-exchange-672-tight now also pass independent
+native review and are the preferred assessed revisions: larger hero/dragon scale,
+retained principal subjects and no observed principal edge clipping. Final low
+airborne frames at3.5/3.8/4.1outputseconds retain the wings/body after the crane.
+Their body envelopes remain explicit approximations, not measured anatomy.
+
+Old664 low view is rejected as finished footage: airborne wings cropped, actor
+scale differed from assumed box, and distant native bars floated in the sky.
+Old oblique angle2 is rejected for a crowded left group and empty right half,
+despite satisfying hero-thirds.668 is geography rather than a direct Sylas duel.
+
+Optional frame constraints screen_zones (pid->[xmin,ymin,xmax,ymax] body-center
+zone), max_group_center_offset, min_group_width and separation_pairs
+({a,b,max_overlap}) constrain the ensemble at any camera angle. They use projected
+body envelopes, not segmentation, and cannot establish terrain/spell occlusion.
+
+story.body_envelopes supplies participant_id,start,end,height,radius,y_offset and
+required provenance. Intervals are half-open [start,end), overlap is rejected,
+and both sides of each boundary are validated. Original participant identity is
+unchanged by model transformations. Geometry reports explicitly distinguish these
+conservative authored envelopes from measured silhouette or authoritative bones.
+
+Shot labels is native (default) or none. Native uses globalhealthBarChampions=true;
+none intentionally omits all champion bars/names for that entire take. Gameplay
+requires native. There is no supported per-player bar filter or timed label track
+in this prototype. Reducing farClip failed actual QA (clipped map, distant bars
+still present), so both policies retainfarClip24250. No labels are silently hidden.
+
+healthBarChampions=true does not choose name text. The user wants PLAYER names,
+not champion/model labels. Parent evidence: setting game.cfg alone did not apply;
+LCU /lol-game-settings/v1/game-settings HUD.ShowSummonerNames=1 was needed, with
+reload; parent pixels at673 now verify actual player names. A client settings
+patch also restored persisted General.WindowMode=0 and caused a 16x0 background
+capture. Any settings change must re-verify actual borderless mode2, 2560x1440,
+maximum graphics, SDR/HDR off and visible player-name labels. This library never
+patches those settings or assumes the patch proves the result.
+
+RENDERING AND EXPORT INTEGRATION
+
+After the parent resumes rendering and owns the game session:
+
+  from replay_camera.renderer import capture, assemble
+  manifest = capture(plan, take_directory, preflight=inspect_actual_runtime)
+  assemble([m['path'] for m in manifest], output_mp4, ffmpeg_executable)
+
+The preflight callback must inspect the current replay/window/settings/nametag QA
+and return evidence: match_id, process_id, replay_only, borderless_background,
+width=2560,height=1440,sdr_hdr_off,maximum_graphics,player_names_pixel_verified.
+It runs before every take; only booleans independently established by the caller
+should be supplied. Runtime graphic/name checks are outside the Replay API.
+The adapter never loads/closes a replay, changes window focus, or edits settings.
+
+Seek hydration briefly advances .1-speed playback for .12 seconds, then pauses,
+because paused seek time settles before actor transforms. The actual game start
+is recorded; the typical small advance means requested/actual duration differs.
+Native VP9/Opus recording uses framesPerSecond=60 and enforceFrameRate=false.
+The verified parent experiment found enforceFrameRate=true shortened duration.
+The adapter checks active recording dimensions and pauses on completion/failure.
+The parent successfully executed native capture and media probing after the
+asynchronous recorder fix. The design agent performs no runtime mutations.
+Recording start is observed while paused; completion then waits up to15seconds
+for a nonempty file stable for.5seconds and optional readable media_probe result.
+Supply media_probe for dimensions/duration validation; native recording=false
+alone does not mean file flush completed. Shot speed must match every sequence
+playbackSpeed keyframe, or capture rejects it before touching the API.
+
+assemble is a CPU reference adapter that normalizes takes, encodes H.264/AAC, and
+hard-concatenates them. Use the parent's tested CUDA/NVENC packager for production.
+SDR must be established at source; BT.709 tags do not convert HDR. CFR60 output can
+duplicate missing native frames and is not a promise of 60 unique frames/second.
+Preview and final exports share the same compiled camera plan. Record a short
+shot via capture(...,shot_ids=[...]) for pixel QA before a complete export.
+
+API/FILE INTROSPECTION AND LIMITS
+
+Read evidence/capabilities.json and evidence/rofl-inspection.json. Official League
+Director source at commit 6ddb4ceb45974d6518b43d14522fa9b5ea422139 confirms its Resource
+fields, keyframe structure and easing names. The installed API also exposes
+selectionName/selectionOffset render and sequence fields absent from that upstream
+field list. These are capability evidence, not proof of every runtime semantic.
+Local API snapshots may show a temporary failed 16x0 recording surface; they are
+historical observations, not a current preflight result.
+
+Both inspected ROFL v2 files have RIOT magic, version length at byte14, ASCII game
+version 16.20.824.8524 at byte15, and a readable JSON metadata trailer containing
+gameLength, lastGameChunkId, lastKeyFrameId and statsJson. No opaque event payload
+was decoded and no world positions were extracted directly from the ROFL. Replay
+compatibility is version-dependent. Runtime samples remain the motion source.
+
+KNOWN PROTOTYPE BOUNDARIES
+
+* Discrete distance search, fixed requested yaw; no global optimization or terrain.
+* Approximate body/eye dimensions, no authoritative model bones or champion facing.
+* Optional in-focus preference is implemented by DOF off; no artistic DOF solver.
+* No native player-name pixel checker, renderer configuration manager or replay loader.
+* No dynamic ability identification, projectile triangulation or objective framing yet.
+* Fixed speed per shot, fixed action line per scene, no edit audio transition policy.
+* The parent tested native capture; the CPU assemble adapter remains unexecuted.
+
+These boundaries are explicit because geometric coverage alone is not a finished
+cinematic. Complete roster sampling is now available for these assessment ranges;
+the final tighter revisions now have native review results. No further functional
+failure was identified. Those reviewed intervals do not certify other timestamps,
+skins, ability footprints or occlusion; new shots still require native review.
+
+SUBJECT TRACKING (opt-in frame.tracking)
+A frame without tracking remains an exactly stationary hold. A tracking frame
+translates a fixed-yaw/pitch/FOV rig with its subject. Change subject_id between
+intervals and connect with an authored curve. Moves use actual tracked end/start
+poses. See examples/amumu-low-tracking.story.json: real hydrated Amumu7/Cho2
+positions1327.8..1329.3, pitch8, spatial distance1100, optional cast quota60%.
+This example is geometrically validated, not newly native/pixel approved.
+
+Distance is measured to root + fixed anchor_height, not optical depth or bones.
+distance_mode=spatial(default) means Euclidean3D; ground means horizontal XZ.
+Off-center rays are normalized. ONE CONSTANT distance is selected for the entire
+interval from distance..max_distance in increments<=100 units. No zoom pumping.
+The fixed angles avoid automatic spins/rises. max_elevation_variation(default120)
+bounds camera elevation relative to its anchor; terrain root height can translate
+the whole rig. No terrain occlusion model exists.
+
+subject_id defaults to shot.hero. The TRACKED body center stays in center_band
+(default[1/3,2/3]); mandatory others need not be central. screen_y defaults.55.
+Horizontal anchor eases toward group balance within this zone. response_seconds
+(default.35), max_screen_speed(default.12 normalized widths/second), and
+max_subject_speed(default3000 world units/second) all use source GAME seconds.
+Capture speed does not alter the path. If optional balance loses mandatory/quota
+coverage, retain previous valid x or a bounded alternative before widening.
+This deterministic local search does not promise a globally optimal trajectory.
+
+shot.hero, shot.subjects, frame.include and required all_local actors remain
+mandatory. background_subjects is optional cast; min_background_fraction(default.6)
+applies to living/proxied members at each sample. Offscreen living members count
+in the denominator. Dead actors without proxies do not. Gameplay complete-local
+coverage is never weakened. Both adjacent tracking background quotas apply during
+a connecting move, conservatively.
+
+priority_subjects entries contain participant_id,start,end in source times.
+They are mandatory throughout those intervals, including moves/other frames in
+the SAME SHOT. hold_last_alive:true requires provenance and retains the last
+sampled living root after death. This is a death-location approximation, not
+observed corpse/animation geometry. Author windows from event/native evidence;
+no universal animation duration is invented. Use a new interval after respawn.
+
+stop_at freezes at that source time. on_subject_loss=freeze(default) freezes the
+preceding valid pose if the tracked subject dies or exceeds max_subject_speed;
+error rejects instead. A freeze retains its last valid root as a geometry proxy
+through this frame. Other actor deaths do not stop tracking. Dashes may legitimately
+exceed the guard: inspect denser evidence and explicitly adjust it. Frozen rigs
+do not automatically resume or chase respawns. settle_events remains a stationary
+contract and needs tracking.stop_at<=event.at. Moving aftermath uses priorities.
+
+Optional frame.pose seeds exact initial yaw/pitch/FOV and projected anchor. Its
+measured distance must match tracking.distance. A seed cannot silently widen;
+author a reframe or omit the seed. The tracking band/anchor replaces static
+hero_screen/view/composition placement. Unsupported static enforcement fields
+(hero_height_range,enforce_thirds:true,foreground:required,eye-height/pitch/overlap
+constraints,heading) reject explicitly. Screen zones, separation pairs and group
+layout remain enforced. Foreground is not certified by the tracking rig.
+
+Reports include selected distance, fixed angles, mandatory coverage, background
+quota, proxy evidence, stop reason/time, relative elevation and sampled native
+interpolation distance error. Native keys are<=.05 GAME seconds apart (denser if
+validation_step asks), include cache/event/envelope boundaries, and validate key
+midpoints. Native linear interpolation approximates the exact rig between keys;
+midpoint errors are sampled evidence, not a continuous mathematical guarantee.
+A failure at max_distance needs an authored angle/interval/cast/bounds change.
+No silent overhead fallback, terrain/FX visibility proof, bones/facing inference,
+or new native approval is implied. Native .25 capture and final post timing are
+separate; existing move-duration limits still measure raw output seconds.
+
+FOREGROUND ACTOR OVERLAP (optional tracking.max_occlusion)
+Native Amumu trials showed that body/frame inclusion is insufficient: a large
+Tahm Kench model and overlapping Trundle/Draven bodies can hide a centered killer.
+Set max_occlusion within0..1 to bound the projected union of foreground actor
+body boxes over the TRACKED subject's body box. The metric uses body-center depth
+ordering; overlap from actors behind that center is not counted. It can misorder
+intersecting large meshes, overestimate empty box regions, and omit terrain,
+minions, particles and actors outside the declared set. A zero result is not a
+pixel visibility certificate. A near-plane crossing foreground box is treated
+conservatively as covering the target box.
+
+The checked cast is mandatory actors + optional background + occluder_ids.
+The latter adds known blockers without making them mandatory/in-quota. Dead
+actors are excluded unless an active last-alive priority proxy retains them.
+occlusion_depth_margin(default0 world optical-depth units) requires a blocker
+center to be that much closer before counting it; increasing it weakens the
+check, it is not a safety margin. The overlap union avoids double-counting.
+
+max_occlusion is opt-in and applies during tracking frames AND adjacent moves.
+It also participates in feasible screen-anchor selection and constant-distance
+search. Widening often cannot fix two actors aligned in depth; change the authored
+side or interval. max_occlusion:1 is diagnostic only, reporting possible complete
+blockage without rejecting it. Reports name blocker participant IDs, depths,
+boxes, per-blocker target fractions and union fraction. The tracked subject may
+change from9Draven at Cho death to7Amumu at Cait death; original roster identity
+remains authoritative. Existing foreground_preference_met stays null because
+an overlap bound does not prove the tracked actor is the nearest foreground actor.
+
+Native assessment/probe alternatives: assessment/foreground-review.txt and
+assessment/amumu-common-side-{0,10}.story.json. Both keep one common side across
+the two phases and retain lower pitch20. These are geometry-reviewed probe
+candidates, not newly rendered approvals. Complete observed blockage can still
+occur in brief melee overlaps; do not relabel diagnostic success as visibility.
+
+
+120 FPS AND SEPARATE AUDIO (15 OCTOBER 2026)
+
+The production driver is ../replay_production.py. It exports directly from the
+quarter-speed native WEBM, at 120fps; it does not transcode the earlier 60fps edit.
+Its full-speed delivery policy is in ../tracking-trials/edit-policy.json. The entire picture returns uniformly to 100% game speed.
+Run from the workspace root: python outputs/replay_production.py draven
+
+capture(..., capture_fps=30) requests 30 wall frames per second. Native capture
+is variable: a local 30fps request averaged 27.93fps; a 40fps request averaged
+37.57fps. The tracking runtime therefore requests 40 for headroom above the
+30 source fps needed for 120 at normal speed. Requested fps is not a guarantee
+of unique frames. Current 120fps exports retain their existing higher-rate
+native masters. Slow sections and native gaps may repeat frames. No optical
+flow is added.
+
+replay_camera/audio.py builds a normal-speed copy of a continuous camera path,
+with pre/post-roll, and captures a separately anchored real-time audio source.
+It decodes native recorder Vorbis into 48kHz stereo PCM; that is not recovery
+of uncompressed original assets. AudioPassAPI supports an explicit real-time
+end tail. Renderer capture accepts extra_wall_seconds for duration validation.
+
+The local bus capture driver applies cached/persisted volume controls before
+launch, then restores custom Replay API and maximum-graphics settings. Direct
+file edits alone do not reliably override the client's persisted volume state.
+LCU game-settings PATCH can rewrite unrelated custom settings; do not use it
+without restoring and verifying those settings. Original volume controls are
+restored afterward.
+
+Production audio is three sources: announcer; SFX; voices/ambience/UI. Source
+WAVs retain 100% replay speed. All edit WAVs are continuous copies of the normal-speed sources, trimmed and
+aligned by game timestamps, with ending silence padding only. No audio time
+stretching, cue rearrangement or slow-motion delivery zones remain. Picture is
+sped up uniformly 4x from the quarter-speed capture; ending rest can hold still
+so the full original-speed announcement finishes.
+MP4 contains the full mix by default plus three selectable AAC stem tracks.
+The PCM WAVs are supplied separately for editors.
+
+Local Wwise BNK/WPK assets were resolved and sample banks extracted read-only.
+The current ROFL reader does not decode the game's sound-trigger stream, and
+no such stream is exposed by the installed Replay API. Asset reconstruction
+is therefore not claimed; evidence is in ../tracking-trials/audio/asset-investigation.json.
+
+
+SYNCHRONIZED REVIEW MIXER
+
+../tracking-trials/production/full-speed-mixer.html displays three independent
+tracks per replay with mute, solo and volume, plus a shared transport. Native
+MP4 audio is forced muted to prevent a second full mix. Muted stems continue
+playing; play/pause/seeks and buffering recovery operate on the complete group.
+The controller never nudges audio speed to correct drift; sustained drift is
+recovered by pausing and aligning the group at the picture timestamp.
+
+replay-mixer.js and replay-mixer.css live beside the review page. The production
+exporter also writes mixer-*.wav previews using the same fixed gain as the
+normal full mix. The preview sum matches that full mix sample-for-sample.
+Playback transport and UI fixture tests pass; live browser navigation to local
+file URLs was blocked by browser automation policy, so no live browser playback
+or visual-layout validation is claimed. Test evidence: production/mixer-verification.json.

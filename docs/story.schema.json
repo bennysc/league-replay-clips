@@ -1,0 +1,923 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/replay-camera/story-v1.schema.json",
+  "title": "Offline replay camera story v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "match_id",
+    "shots"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "match_id": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "body_envelopes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "participant_id",
+          "start",
+          "end",
+          "height",
+          "radius",
+          "provenance"
+        ],
+        "properties": {
+          "participant_id": {
+            "$ref": "#/$defs/pid"
+          },
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "radius": {
+            "type": "number",
+            "minimum": 0
+          },
+          "y_offset": {
+            "type": "number"
+          },
+          "provenance": {
+            "type": "object",
+            "required": [
+              "source",
+              "notes"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_cut_degrees": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180
+        },
+        "max_cut_degrees": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180
+        },
+        "max_cut_yaw_degrees": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180
+        },
+        "max_move_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "min_hold_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "min_shot_output_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "validation_step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "keyframe_step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "third_tolerance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.2
+        },
+        "aspect": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "overhead_fov": {
+          "type": "number",
+          "exclusiveMinimum": 1,
+          "exclusiveMaximum": 175
+        },
+        "safe_rect": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "overhead_levels": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true
+        }
+      }
+    },
+    "action_line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "players",
+        "at",
+        "side"
+      ],
+      "properties": {
+        "players": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pid"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true
+        },
+        "at": {
+          "type": "number",
+          "minimum": 0
+        },
+        "side": {
+          "enum": [
+            -1,
+            1
+          ]
+        }
+      }
+    },
+    "shots": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/shot"
+      },
+      "minItems": 1
+    }
+  },
+  "$defs": {
+    "pid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+    },
+    "xyz": {
+      "type": "object",
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        }
+      }
+    },
+    "pose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cameraPosition",
+        "cameraRotation",
+        "fieldOfView"
+      ],
+      "properties": {
+        "cameraPosition": {
+          "$ref": "#/$defs/xyz"
+        },
+        "cameraRotation": {
+          "$ref": "#/$defs/xyz"
+        },
+        "fieldOfView": {
+          "type": "number",
+          "exclusiveMinimum": 1,
+          "exclusiveMaximum": 175
+        }
+      }
+    },
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "at",
+        "hold_until"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "at": {
+          "type": "number",
+          "minimum": 0
+        },
+        "hold_until": {
+          "type": "number",
+          "minimum": 0
+        },
+        "view": {
+          "enum": [
+            "free_camera",
+            "near_player",
+            "eye_level_observer",
+            "over_shoulder"
+          ]
+        },
+        "composition": {
+          "enum": [
+            "hero",
+            "exchange",
+            "ensemble",
+            "insert"
+          ]
+        },
+        "co_star": {
+          "$ref": "#/$defs/pid"
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pid"
+          },
+          "uniqueItems": true
+        },
+        "foreground": {
+          "enum": [
+            "required",
+            "preferred",
+            "off"
+          ]
+        },
+        "hero_screen": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "enforce_thirds": {
+          "type": "boolean",
+          "default": false
+        },
+        "hero_height_range": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "zoom_level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "eye_height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_eye_pitch": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "max_target_overlap": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "min_target_height": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max_group_center_offset": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5
+        },
+        "min_group_width": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "screen_zones": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
+        },
+        "separation_pairs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "a",
+              "b"
+            ],
+            "properties": {
+              "a": {
+                "$ref": "#/$defs/pid"
+              },
+              "b": {
+                "$ref": "#/$defs/pid"
+              },
+              "max_overlap": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        },
+        "heading": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source"
+          ],
+          "properties": {
+            "source": {
+              "enum": [
+                "explicit",
+                "motion",
+                "action"
+              ]
+            },
+            "degrees": {
+              "type": "number"
+            },
+            "offset": {
+              "type": "number"
+            },
+            "target": {
+              "$ref": "#/$defs/pid"
+            }
+          }
+        },
+        "camera": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "yaw": {
+              "type": "number"
+            },
+            "pitch": {
+              "type": "number",
+              "minimum": -89,
+              "maximum": 90
+            },
+            "fov": {
+              "type": "number",
+              "exclusiveMinimum": 1,
+              "exclusiveMaximum": 175
+            },
+            "min_distance": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "max_distance": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "pose": {
+          "$ref": "#/$defs/pose"
+        },
+        "tracking": {
+          "$ref": "#/$defs/tracking"
+        }
+      }
+    },
+    "move": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "start",
+        "end",
+        "translation",
+        "rotation"
+      ],
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "zoom": {
+          "enum": [
+            "locked",
+            "interpolate"
+          ]
+        },
+        "coverage": {
+          "enum": [
+            "union",
+            "hero"
+          ],
+          "default": "union"
+        },
+        "translation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "locked",
+                "straight",
+                "arc",
+                "orbit",
+                "dolly",
+                "track"
+              ]
+            },
+            "bend": {
+              "type": "number"
+            },
+            "control": {
+              "$ref": "#/$defs/xyz"
+            },
+            "pivot": {
+              "$ref": "#/$defs/xyz"
+            },
+            "participant_id": {
+              "$ref": "#/$defs/pid"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "orbit"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "pivot"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "track"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "participant_id"
+                ]
+              }
+            }
+          ]
+        },
+        "rotation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "locked",
+                "interpolate",
+                "pan",
+                "tilt",
+                "look_at",
+                "screen_track"
+              ]
+            },
+            "participant_id": {
+              "$ref": "#/$defs/pid"
+            },
+            "height": {
+              "type": "number"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "look_at",
+                      "screen_track"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "participant_id"
+                ]
+              }
+            }
+          ]
+        },
+        "curve": {
+          "$ref": "#/$defs/motion_curve",
+          "default": "smoothstep"
+        },
+        "curves": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "translation": {
+              "$ref": "#/$defs/motion_curve"
+            },
+            "rotation": {
+              "$ref": "#/$defs/motion_curve"
+            },
+            "zoom": {
+              "$ref": "#/$defs/motion_curve"
+            }
+          }
+        }
+      }
+    },
+    "shot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "mode",
+        "hero",
+        "subjects",
+        "start",
+        "end",
+        "frames"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "join": {
+          "const": "cut"
+        },
+        "mode": {
+          "enum": [
+            "cinematic",
+            "overhead",
+            "gameplay"
+          ]
+        },
+        "labels": {
+          "enum": [
+            "native",
+            "none"
+          ]
+        },
+        "hero": {
+          "$ref": "#/$defs/pid"
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pid"
+          },
+          "uniqueItems": true
+        },
+        "scope": {
+          "enum": [
+            "explicit",
+            "all_local"
+          ]
+        },
+        "local_radius": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "local_presence": {
+          "enum": [
+            "per_hold",
+            "per_time"
+          ],
+          "default": "per_hold"
+        },
+        "local_centers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pid"
+          },
+          "uniqueItems": true
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "speed": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "frames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/frame"
+          },
+          "minItems": 1
+        },
+        "settle_events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "at",
+              "hold_until",
+              "provenance"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "at": {
+                "type": "number",
+                "minimum": 0
+              },
+              "hold_until": {
+                "type": "number",
+                "minimum": 0
+              },
+              "participant_id": {
+                "$ref": "#/$defs/pid"
+              },
+              "provenance": {
+                "type": "object",
+                "required": [
+                  "source"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "moves": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/move"
+          }
+        }
+      }
+    },
+    "tracking": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "distance"
+      ],
+      "properties": {
+        "subject_id": {
+          "$ref": "#/$defs/pid"
+        },
+        "distance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_distance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "distance_mode": {
+          "enum": [
+            "spatial",
+            "ground"
+          ],
+          "default": "spatial"
+        },
+        "anchor_height": {
+          "type": "number"
+        },
+        "center_band": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "exclusiveMaximum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "screen_y": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 1
+        },
+        "background_subjects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pid"
+          },
+          "uniqueItems": true
+        },
+        "min_background_fraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "stop_at": {
+          "type": "number"
+        },
+        "on_subject_loss": {
+          "enum": [
+            "freeze",
+            "error"
+          ]
+        },
+        "response_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_screen_speed": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_subject_speed": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_elevation_variation": {
+          "type": "number",
+          "minimum": 0
+        },
+        "priority_subjects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "participant_id",
+              "start",
+              "end"
+            ],
+            "properties": {
+              "participant_id": {
+                "$ref": "#/$defs/pid"
+              },
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "hold_last_alive": {
+                "type": "boolean"
+              },
+              "provenance": {
+                "type": [
+                  "string",
+                  "object"
+                ]
+              }
+            }
+          }
+        },
+        "max_occlusion": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "occluder_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pid"
+          },
+          "uniqueItems": true
+        },
+        "occlusion_depth_margin": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "motion_curve": {
+      "description": "Monotone normalized timing; omitted move curve retains smoothstep. Spatial arc geometry is independent.",
+      "oneOf": [
+        {
+          "enum": [
+            "smoothstep",
+            "smootherstep",
+            "linear",
+            "ease_in",
+            "ease_out",
+            "ease_in_out"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "control_points"
+          ],
+          "properties": {
+            "kind": {
+              "const": "cubic_bezier"
+            },
+            "control_points": {
+              "type": "array",
+              "description": "[x1,y1,x2,y2], between (0,0) and (1,1).",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
